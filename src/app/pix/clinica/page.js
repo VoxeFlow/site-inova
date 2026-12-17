@@ -1,8 +1,9 @@
 import PixDetailPage from '@/components/PixDetailPage';
-import { getPixEntry } from '@/lib/pix-data';
+import { getClinicaPixState } from '@/lib/pix-clinica';
 import { buildMetadata } from '@/lib/seo';
 
-const entry = getPixEntry('clinica');
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export const metadata = {
     ...buildMetadata({
@@ -16,6 +17,15 @@ export const metadata = {
     },
 };
 
-export default function PixClinicaPage() {
-    return <PixDetailPage title={entry.personLabel} keyValue={entry.key} imageSrc={entry.imageSrc} imageAlt={entry.imageAlt} />;
+export default async function PixClinicaPage() {
+    const state = await getClinicaPixState({ includeQr: true });
+
+    return (
+        <PixDetailPage
+            title="Clínica Inova"
+            keyValue={state.chaveAtiva}
+            imageSrc={state.qrDataUrl}
+            imageAlt={`PIX oficial da Clínica Inova (${state.label})`}
+        />
+    );
 }

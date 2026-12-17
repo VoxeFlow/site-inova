@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Calendar, Users, UserCog, LogOut, Menu, X } from 'lucide-react';
+import { Calendar, Users, UserCog, LogOut, Menu, X, QrCode } from 'lucide-react';
 import { clsx } from 'clsx';
 
 export default function DashboardLayout({ children }) {
@@ -14,6 +14,9 @@ export default function DashboardLayout({ children }) {
     const handleLogin = (e) => {
         e.preventDefault();
         if (credentials.user === 'AdminInova' && credentials.pass === 'Qwerty@123') {
+            if (typeof window !== 'undefined') {
+                window.sessionStorage.setItem('inova_admin_pass', credentials.pass);
+            }
             setIsAuthenticated(true);
         } else {
             alert('Credenciais Inválidas.');
@@ -24,6 +27,7 @@ export default function DashboardLayout({ children }) {
         { href: '/dashboard', label: 'Agendamentos', icon: Calendar },
         { href: '/dashboard/dentistas', label: 'Dentistas', icon: UserCog },
         { href: '/dashboard/pacientes', label: 'Pacientes', icon: Users },
+        { href: '/dashboard/pix', label: 'Pix Clínica', icon: QrCode },
     ];
 
     if (!isAuthenticated) {
@@ -96,7 +100,12 @@ export default function DashboardLayout({ children }) {
 
                 <div className="p-4 border-t border-gray-800">
                     <button
-                        onClick={() => setIsAuthenticated(false)}
+                        onClick={() => {
+                            if (typeof window !== 'undefined') {
+                                window.sessionStorage.removeItem('inova_admin_pass');
+                            }
+                            setIsAuthenticated(false);
+                        }}
                         className="flex items-center gap-3 p-3 rounded-lg text-gray-400 hover:bg-gray-800 hover:text-white transition font-bold text-sm w-full"
                     >
                         <LogOut size={20} />

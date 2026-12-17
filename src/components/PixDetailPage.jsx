@@ -2,6 +2,8 @@ import Image from 'next/image';
 import Link from 'next/link';
 
 export default function PixDetailPage({ title, keyValue, imageSrc, imageAlt }) {
+    const isDataUrl = typeof imageSrc === 'string' && imageSrc.startsWith('data:');
+
     return (
         <main className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(197,160,89,0.18),_transparent_36%),linear-gradient(180deg,#f6f2eb_0%,#efe9df_100%)] px-4 py-6 text-[#171717]">
             <div className="mx-auto w-full max-w-sm overflow-hidden rounded-[2rem] border border-black/6 bg-white shadow-[0_28px_80px_rgba(0,0,0,0.12)]">
@@ -30,8 +32,9 @@ export default function PixDetailPage({ title, keyValue, imageSrc, imageAlt }) {
                         <Image
                             src={imageSrc}
                             alt={imageAlt}
-                            width={1040}
-                            height={1780}
+                            width={isDataUrl ? 640 : 1040}
+                            height={isDataUrl ? 640 : 1780}
+                            unoptimized={isDataUrl}
                             className="h-auto w-full"
                             priority
                         />
