@@ -19,18 +19,29 @@ function noStoreJson(body, status = 200) {
 }
 
 function verifyAdminPassword(req) {
-    const expectedPassword = process.env.ADMIN_DASHBOARD_PASSWORD || 'Qwerty@123';
+    const expectedPassword = process.env.ADMIN_DASHBOARD_PASSWORD;
+    if (!expectedPassword) {
+        return { ok: false, status: 503, error: 'ADMIN_DASHBOARD_PASSWORD não configurada no servidor.' };
+    }
+
     const providedPassword = req.headers.get('x-admin-password') || '';
-    if (!providedPassword) return false;
+    if (!providedPassword) {
+        return { ok: false, status: 401, error: 'Unauthorized' };
+    }
 
     const expectedHash = crypto.createHash('sha256').update(expectedPassword).digest();
     const providedHash = crypto.createHash('sha256').update(providedPassword).digest();
-    return crypto.timingSafeEqual(expectedHash, providedHash);
+    if (!crypto.timingSafeEqual(expectedHash, providedHash)) {
+        return { ok: false, status: 401, error: 'Unauthorized' };
+    }
+
+    return { ok: true };
 }
 
 export async function GET(req) {
-    if (!verifyAdminPassword(req)) {
-        return noStoreJson({ error: 'Unauthorized' }, 401);
+    const auth = verifyAdminPassword(req);
+    if (!auth.ok) {
+        return noStoreJson({ error: auth.error }, auth.status);
     }
 
     try {
@@ -46,8 +57,9 @@ export async function GET(req) {
 }
 
 export async function POST(req) {
-    if (!verifyAdminPassword(req)) {
-        return noStoreJson({ error: 'Unauthorized' }, 401);
+    const auth = verifyAdminPassword(req);
+    if (!auth.ok) {
+        return noStoreJson({ error: auth.error }, auth.status);
     }
 
     let body;

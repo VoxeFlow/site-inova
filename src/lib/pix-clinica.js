@@ -1,10 +1,14 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { revalidatePath } from 'next/cache';
-import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { buildPixBrCode, generatePixQrDataUrl } from '@/lib/pix-brcode';
 
-const STATE_ID = 'clinica';
+const STATE_KEY = 'inova:pix:clinica:state';
+const AUDIT_KEY = 'inova:pix:clinica:audit';
+const IDEMPOTENCY_PREFIX = 'inova:pix:clinica:idem:';
+const IDEMPOTENCY_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
+const MAX_AUDIT_ENTRIES = 100;
 const LOCAL_DEV_STORE_PATH = path.join('/tmp', 'inova-pix-clinica-dev.json');
 
 export const VALID_TARGETS = ['pj', 'pf'];
@@ -44,8 +48,44 @@ export function formatSaoPauloTimestamp(isoString) {
     }
 }
 
-function hasSupabaseAdminEnv() {
-    return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+function getKvConfig() {
+    const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+    const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+    if (!url || !token) {
+        return null;
+    }
+    return {
+        url: url.replace(/\/+$/, ''),
+        token,
+    };
+}
+
+async function kvCommand(commandArgs) {
+    const kv = getKvConfig();
+    if (!kv) {
+        throw new Error('Vercel KV / Upstash Redis não configurado.');
+    }
+
+    const res = await fetch(kv.url, {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${kv.token}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(commandArgs),
+        cache: 'no-store',
+    });
+
+    if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`Erro HTTP ${res.status} no KV/Redis${text ? `: ${text.slice(0, 120)}` : ''}`);
+    }
+
+    const data = await res.json();
+    if (data?.error) {
+        throw new Error(`Erro Redis: ${data.error}`);
+    }
+    return data?.result;
 }
 
 function isLocalDevFallbackAllowed() {
@@ -83,27 +123,21 @@ async function writeLocalDevStore(store) {
 }
 
 async function readPersistedState() {
-    if (hasSupabaseAdminEnv()) {
+    if (getKvConfig()) {
         try {
-            const supabaseAdmin = getSupabaseAdmin();
-            const { data, error } = await supabaseAdmin
-                .from('pix_clinica_state')
-                .select('active_target, updated_at, updated_by, reason, last_source')
-                .eq('id', STATE_ID)
-                .maybeSingle();
+            const raw = await kvCommand(['GET', STATE_KEY]);
+            if (!raw) {
+                return { state: defaultState(), fallback: false };
+            }
 
-            if (error) {
-                console.error('Failed to read pix_clinica_state from Supabase:', error.message);
+            const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (!parsed || !VALID_TARGETS.includes(parsed.active_target)) {
                 return { state: defaultState(), fallback: true };
             }
 
-            if (!data || !VALID_TARGETS.includes(data.active_target)) {
-                return { state: defaultState(), fallback: true };
-            }
-
-            return { state: data, fallback: false };
+            return { state: parsed, fallback: false };
         } catch (err) {
-            console.error('Unexpected error reading pix_clinica_state:', err?.message || err);
+            console.error('Failed to read pix_clinica_state from KV/Redis:', err?.message || err);
             return { state: defaultState(), fallback: true };
         }
     }
@@ -153,26 +187,29 @@ export async function getClinicaPixState({ includeQr = false } = {}) {
 }
 
 export async function getClinicaPixAuditLog(limit = 20) {
-    if (hasSupabaseAdminEnv()) {
+    if (getKvConfig()) {
         try {
-            const supabaseAdmin = getSupabaseAdmin();
-            const { data, error } = await supabaseAdmin
-                .from('pix_clinica_audit_log')
-                .select('id, created_at, previous_target, new_target, reason, source, actor, idempotency_key')
-                .order('created_at', { ascending: false })
-                .limit(limit);
-
-            if (error) {
-                console.error('Failed to read pix_clinica_audit_log:', error.message);
+            const safeLimit = Math.max(1, Math.min(Number(limit) || 20, MAX_AUDIT_ENTRIES));
+            const rawItems = await kvCommand(['LRANGE', AUDIT_KEY, '0', String(safeLimit - 1)]);
+            if (!Array.isArray(rawItems)) {
                 return [];
             }
 
-            return (data || []).map((row) => ({
-                ...row,
-                created_at_brasilia: formatSaoPauloTimestamp(row.created_at),
-            }));
+            return rawItems
+                .map((item) => {
+                    try {
+                        const row = typeof item === 'string' ? JSON.parse(item) : item;
+                        return {
+                            ...row,
+                            created_at_brasilia: formatSaoPauloTimestamp(row.created_at),
+                        };
+                    } catch {
+                        return null;
+                    }
+                })
+                .filter(Boolean);
         } catch (err) {
-            console.error('Unexpected error reading pix_clinica_audit_log:', err?.message || err);
+            console.error('Failed to read pix_clinica_audit_log from KV/Redis:', err?.message || err);
             return [];
         }
     }
@@ -220,21 +257,14 @@ export async function switchClinicaPixTarget({
 
     const cleanIdempotencyKey = idempotencyKey ? String(idempotencyKey).trim().slice(0, 128) : null;
 
-    if (hasSupabaseAdminEnv()) {
-        const supabaseAdmin = getSupabaseAdmin();
+    if (getKvConfig()) {
+        const idemRedisKey = cleanIdempotencyKey
+            ? `${IDEMPOTENCY_PREFIX}${crypto.createHash('sha256').update(cleanIdempotencyKey).digest('hex')}`
+            : null;
 
-        if (cleanIdempotencyKey) {
-            const { data: existingLog, error: lookupError } = await supabaseAdmin
-                .from('pix_clinica_audit_log')
-                .select('id, created_at, previous_target, new_target, reason, source, actor')
-                .eq('idempotency_key', cleanIdempotencyKey)
-                .maybeSingle();
-
-            if (lookupError) {
-                throw new Error(`Erro ao verificar idempotência: ${lookupError.message}`);
-            }
-
-            if (existingLog) {
+        if (idemRedisKey) {
+            const existing = await kvCommand(['GET', idemRedisKey]);
+            if (existing) {
                 const state = await getClinicaPixState();
                 return {
                     ...state,
@@ -255,39 +285,16 @@ export async function switchClinicaPixTarget({
             };
         }
 
-        const now = new Date().toISOString();
-        const { error: upsertError } = await supabaseAdmin
-            .from('pix_clinica_state')
-            .upsert(
-                {
-                    id: STATE_ID,
-                    active_target: target,
-                    updated_at: now,
-                    updated_by: actor,
-                    reason: cleanReason,
-                    last_source: source,
-                },
-                { onConflict: 'id' }
-            );
-
-        if (upsertError) {
-            throw new Error(`Erro ao atualizar destino Pix: ${upsertError.message}`);
-        }
-
-        const { error: auditError } = await supabaseAdmin
-            .from('pix_clinica_audit_log')
-            .insert({
-                previous_target: current.destino,
-                new_target: target,
-                reason: cleanReason,
-                source,
-                actor,
-                idempotency_key: cleanIdempotencyKey,
-            });
-
-        if (auditError) {
-            // Handle concurrent idempotent request race gracefully
-            if (auditError.code === '23505' && cleanIdempotencyKey) {
+        if (idemRedisKey) {
+            const lockResult = await kvCommand([
+                'SET',
+                idemRedisKey,
+                '1',
+                'EX',
+                String(IDEMPOTENCY_TTL_SECONDS),
+                'NX',
+            ]);
+            if (lockResult !== 'OK') {
                 const state = await getClinicaPixState();
                 return {
                     ...state,
@@ -296,8 +303,32 @@ export async function switchClinicaPixTarget({
                     unchanged: false,
                 };
             }
-            throw new Error(`Erro ao registrar auditoria: ${auditError.message}`);
         }
+
+        const now = new Date().toISOString();
+        const nextState = {
+            active_target: target,
+            updated_at: now,
+            updated_by: actor,
+            reason: cleanReason,
+            last_source: source,
+        };
+
+        await kvCommand(['SET', STATE_KEY, JSON.stringify(nextState)]);
+
+        const auditEntry = {
+            id: crypto.randomUUID(),
+            created_at: now,
+            previous_target: current.destino,
+            new_target: target,
+            reason: cleanReason,
+            source,
+            actor,
+            idempotency_key: cleanIdempotencyKey,
+        };
+
+        await kvCommand(['LPUSH', AUDIT_KEY, JSON.stringify(auditEntry)]);
+        await kvCommand(['LTRIM', AUDIT_KEY, '0', String(MAX_AUDIT_ENTRIES - 1)]);
 
         revalidatePixPages();
         const updated = await getClinicaPixState();
@@ -310,7 +341,9 @@ export async function switchClinicaPixTarget({
     }
 
     if (!isLocalDevFallbackAllowed()) {
-        const err = new Error('Persistência Supabase não configurada no servidor (SUPABASE_SERVICE_ROLE_KEY ausente).');
+        const err = new Error(
+            'Armazenamento Vercel KV / Upstash Redis não configurado no servidor (KV_REST_API_URL / KV_REST_API_TOKEN ausentes).'
+        );
         err.statusCode = 503;
         throw err;
     }

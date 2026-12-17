@@ -5,6 +5,8 @@ import { QrCode, RefreshCw, ShieldAlert, CheckCircle2, History } from 'lucide-re
 
 export default function DashboardPixPage() {
     const [adminPass, setAdminPass] = useState('');
+    const [needsPixAuth, setNeedsPixAuth] = useState(false);
+    const [pixPassInput, setPixPassInput] = useState('');
     const [state, setState] = useState(null);
     const [audit, setAudit] = useState([]);
     const [reason, setReason] = useState('');
@@ -23,9 +25,14 @@ export default function DashboardPixPage() {
                 cache: 'no-store',
             });
             const data = await res.json();
+            if (res.status === 401) {
+                setNeedsPixAuth(true);
+                throw new Error('Informe a senha administrativa do Pix (ADMIN_DASHBOARD_PASSWORD).');
+            }
             if (!res.ok) {
                 throw new Error(data.error || 'Falha ao carregar estado do Pix');
             }
+            setNeedsPixAuth(false);
             setState(data.state);
             setAudit(data.audit || []);
         } catch (err) {
@@ -36,14 +43,31 @@ export default function DashboardPixPage() {
     }, []);
 
     useEffect(() => {
-        const saved = typeof window !== 'undefined' ? window.sessionStorage.getItem('inova_admin_pass') || '' : '';
+        const saved =
+            typeof window !== 'undefined'
+                ? window.sessionStorage.getItem('inova_pix_admin_pass') ||
+                  window.sessionStorage.getItem('inova_admin_pass') ||
+                  ''
+                : '';
         setAdminPass(saved);
         if (saved) {
             loadState(saved);
         } else {
+            setNeedsPixAuth(true);
             setLoading(false);
         }
     }, [loadState]);
+
+    const handlePixAuthSubmit = async (e) => {
+        e.preventDefault();
+        const trimmed = pixPassInput.trim();
+        if (!trimmed) return;
+        if (typeof window !== 'undefined') {
+            window.sessionStorage.setItem('inova_pix_admin_pass', trimmed);
+        }
+        setAdminPass(trimmed);
+        await loadState(trimmed);
+    };
 
     const handleSwitch = async (destino) => {
         const cleanReason = reason.trim() || `Troca manual para ${destino.toUpperCase()} pelo painel`;
@@ -112,6 +136,33 @@ export default function DashboardPixPage() {
                     {feedback.type === 'error' ? <ShieldAlert size={18} /> : <CheckCircle2 size={18} />}
                     <span>{feedback.text}</span>
                 </div>
+            )}
+
+            {needsPixAuth && (
+                <form
+                    onSubmit={handlePixAuthSubmit}
+                    className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm space-y-3 max-w-md"
+                >
+                    <p className="text-sm font-bold text-gray-900">Autenticação do Controle Pix</p>
+                    <p className="text-xs text-gray-600">
+                        Digite a senha configurada em <code>ADMIN_DASHBOARD_PASSWORD</code> na Vercel.
+                    </p>
+                    <div className="flex gap-2">
+                        <input
+                            type="password"
+                            value={pixPassInput}
+                            onChange={(e) => setPixPassInput(e.target.value)}
+                            placeholder="Senha administrativa do Pix"
+                            className="flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-900 outline-none focus:border-brand-gold"
+                        />
+                        <button
+                            type="submit"
+                            className="rounded-lg bg-brand-gold px-4 py-2 text-sm font-bold text-white hover:bg-brand-gold-dark"
+                        >
+                            Desbloquear
+                        </button>
+                    </div>
+                </form>
             )}
 
             {state && (
