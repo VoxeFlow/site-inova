@@ -1,12 +1,7 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { supabase } from '@/lib/supabase';
 import { isImplantLead, handleImplantInquiry } from '@/lib/ai_assistant';
 import { sendWhatsAppMessage } from '@/lib/whatsapp';
-
-const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-);
 
 // In-memory conversation storage (ideally use Redis or DB)
 const conversations = new Map();

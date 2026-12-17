@@ -1,8 +1,23 @@
 import OpenAI from 'openai';
 
-const openai = new OpenAI({
-    apiKey: process.env.OPENAI_API_KEY
-});
+let openaiClient = null;
+function getOpenAi() {
+    if (!openaiClient) {
+        openaiClient = new OpenAI({
+            apiKey: process.env.OPENAI_API_KEY
+        });
+    }
+    return openaiClient;
+}
+
+const openai = new Proxy(
+    {},
+    {
+        get(_target, prop) {
+            return getOpenAi()[prop];
+        }
+    }
+);
 
 const IMPLANT_SYSTEM_PROMPT = `Você é Clara, uma assistente virtual inteligente da Clínica Inova, especializada em Implantes Dentários.
 
