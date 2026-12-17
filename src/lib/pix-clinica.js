@@ -131,8 +131,14 @@ async function readPersistedState() {
             }
 
             const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-            if (!parsed || !VALID_TARGETS.includes(parsed.active_target)) {
-                return { state: defaultState(), fallback: true };
+            if (!parsed || parsed.active_target !== 'pj') {
+                return {
+                    state: {
+                        ...defaultState(),
+                        reason: 'Regra 2027: PIX da Clínica travado em PJ',
+                    },
+                    fallback: false,
+                };
             }
 
             return { state: parsed, fallback: false };
@@ -144,6 +150,15 @@ async function readPersistedState() {
 
     if (isLocalDevFallbackAllowed()) {
         const store = await readLocalDevStore();
+        if (store.state?.active_target !== 'pj') {
+            return {
+                state: {
+                    ...defaultState(),
+                    reason: 'Regra 2027: PIX da Clínica travado em PJ',
+                },
+                fallback: false,
+            };
+        }
         return { state: store.state, fallback: false };
     }
 
@@ -245,6 +260,14 @@ export async function switchClinicaPixTarget({
     if (!VALID_TARGETS.includes(target)) {
         const err = new Error('Destino inválido. Use apenas "pj" ou "pf".');
         err.statusCode = 400;
+        throw err;
+    }
+
+    if (target === 'pf') {
+        const err = new Error(
+            'Regra 2027 ativa: o PIX da Clínica (/pix/clinica) está travado em PJ (pixclinicainova@gmail.com). Para pagamentos do Dr. Jefferson, utilize /pix/jefferson.'
+        );
+        err.statusCode = 403;
         throw err;
     }
 

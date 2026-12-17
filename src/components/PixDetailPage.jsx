@@ -1,7 +1,14 @@
 import Image from 'next/image';
 import Link from 'next/link';
 
-export default function PixDetailPage({ title, keyValue, imageSrc, imageAlt }) {
+export default function PixDetailPage({
+    title,
+    keyValue,
+    imageSrc,
+    imageAlt,
+    noticeTitle = null,
+    noticeDescription = null,
+}) {
     const isDataUrl = typeof imageSrc === 'string' && imageSrc.startsWith('data:');
 
     return (
@@ -26,6 +33,24 @@ export default function PixDetailPage({ title, keyValue, imageSrc, imageAlt }) {
                         Aponte a câmera para o QR Code ou use a chave digitável logo abaixo.
                     </p>
                 </div>
+
+                {noticeTitle && (
+                    <div className="px-4 pt-4">
+                        <div className="rounded-[1.35rem] border border-[#e3cfa5] bg-[#fbf6ea] px-4 py-3.5 text-[#1f1f1f]">
+                            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.22em] text-[#9b7630]">
+                                Atenção antes do pagamento
+                            </p>
+                            <p className="mt-1 text-[0.98rem] font-semibold tracking-[-0.02em] text-[#171717]">
+                                {noticeTitle}
+                            </p>
+                            {noticeDescription && (
+                                <p className="mt-1 text-xs leading-5 text-[#5c5549]">
+                                    {noticeDescription}
+                                </p>
+                            )}
+                        </div>
+                    </div>
+                )}
 
                 <div className="p-4">
                     <div className="overflow-hidden rounded-[1.7rem] border border-[#d7ebe8] bg-white shadow-[0_18px_40px_rgba(0,0,0,0.05)]">

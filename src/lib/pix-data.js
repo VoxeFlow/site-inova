@@ -8,6 +8,15 @@ export const pixEntries = [
         imageAlt: 'PIX oficial da Clínica Inova',
     },
     {
+        slug: 'jefferson',
+        title: 'PIX Jefferson',
+        personLabel: 'Dr. Jefferson',
+        key: 'drjeffersonreis@gmail.com',
+        merchantName: 'Jefferson Souza Reis',
+        merchantCity: 'Betim',
+        imageAlt: 'PIX oficial do Dr. Jefferson Souza Reis',
+    },
+    {
         slug: 'dr-lucas-vilela',
         title: 'PIX Lucas Vilela',
         personLabel: 'Dr. Lucas Vilela',

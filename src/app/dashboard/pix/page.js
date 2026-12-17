@@ -216,14 +216,15 @@ export default function DashboardPixPage() {
                             </button>
                             <button
                                 onClick={() => handleSwitch('pf')}
-                                disabled={submitting || state.destino === 'pf'}
-                                className="rounded-xl bg-amber-600 px-4 py-3 text-sm font-black text-white hover:bg-amber-700 disabled:opacity-40"
+                                disabled
+                                title="Regra 2027: /pix/clinica travado em PJ; use /pix/jefferson"
+                                className="rounded-xl bg-amber-600 px-4 py-3 text-sm font-black text-white opacity-40 cursor-not-allowed"
                             >
-                                Ativar PF (Jefferson)
+                                Ativar PF (Desligado — use /pix/jefferson)
                             </button>
                         </div>
                         <p className="text-xs text-gray-500">
-                            A troca manual sempre prevalece sobre a API do James e atualiza o QR público imediatamente.
+                            Regra 2027 ativa: <code>/pix/clinica</code> permanece fixo em PJ (<code>pixclinicainova@gmail.com</code>). Pagamentos do Dr. Jefferson usam a página fixa <code>/pix/jefferson</code>.
                         </p>
                     </div>
                 </div>
